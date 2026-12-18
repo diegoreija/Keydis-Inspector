@@ -19,3 +19,9 @@ hex = "0.4"
 iced-x86 = { version = "1.22.0", default-features = false, features = ["std","decoder","intel","instr_info"] }
 
 base64 = "0.22"
+yara-x = "1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

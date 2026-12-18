@@ -9,8 +9,8 @@
 Requisitos: Rust y Cargo.
 
 ```bash
-git clone https://github.com/diegoreija/DFIR-Research.git
-cd DFIR-Research/keydis-inspector
+git clone https://github.com/diegoreija/Keydis-Inspector.git
+cd Keydis-Inspector
 cargo build --release
 ./target/release/keydis-inspector --help
 ```
@@ -36,6 +36,26 @@ keydis-inspector analyze --input sample.exe --task 1
 ```
 
 `analyze` reúne hashes, metadatos PE disponibles y candidatos a IOC. `--task 1` muestra el SHA-256; `--task 2` consulta el timestamp PE. **El resto de números de tarea no representan todavía análisis especializados** y no deben interpretarse como respuestas automáticas.
+
+### Triaje de cualquier ejecutable (PE, ELF, Mach-O)
+
+```bash
+keydis-inspector info --input sample.bin
+keydis-inspector rules
+```
+
+`info` detecta el formato y devuelve secciones con entropía y permisos, imports agrupados por biblioteca, punto de entrada, la sección que lo contiene, y para PE el imphash y el overlay. Un fichero sin formato reconocido devuelve `"format": "unknown"` con sus hashes y entropía, no un error. Es de solo lectura: no ejecuta el fichero. Una entropía alta indica compresión o cifrado, no malicia por sí sola. El imphash se ha comprobado frente a `pefile` en un ejecutable real.
+
+`rules` muestra la tabla exacta de categorías de APIs usada por `api`, `keylogger`, `crypto`, `exfil` y `capabilities`.
+
+### Reglas YARA (cualquier fichero)
+
+```bash
+keydis-inspector yara --input sample.bin --rules reglas.yar
+keydis-inspector yara --input sample.bin --rules reglas-a.yar --rules reglas-b.yar
+```
+
+Compila las reglas con `yara-x` (Rust puro, sin instalar libyara) y devuelve cada regla que coincide, con sus `tags`, `metadata` y los offsets de fichero de cada cadena. Las reglas las escribe el analista; una coincidencia indica que la condición se cumple sobre esos bytes, no un comportamiento demostrado. Si una regla no compila, el comando falla con código de salida 1 y muestra el error.
 
 ### Hashes
 
@@ -69,7 +89,7 @@ keydis-inspector api --input sample.exe --category network
 keydis-inspector api --input sample.exe --category crypto
 ```
 
-Filtra las **APIs importadas** por nombre o categoría. No resuelve hashes de API ni demuestra ejecución dinámica.
+Filtra las **APIs importadas** por nombre (`--contains`, subcadena) o por categoría. Las categorías `keyboard`, `network` y `crypto` son alias; también acepta cualquier nombre de `keydis-inspector rules`, como `process_injection`. Las categorías coinciden por nombre completo, nunca por subcadena. No resuelve hashes de API ni demuestra ejecución dinámica.
 
 ### Bytes y offsets
 
@@ -252,6 +272,8 @@ keydis-inspector api --input sample.exe --category keyboard --show-references
 
 `functions` combina el punto de entrada con los destinos de llamadas directas. `xref` busca referencias directas y algunas referencias a la IAT mediante RIP-relative. Ninguno de los dos demuestra por sí solo límites de funciones ni rastrea todas las llamadas indirectas.
 
+Las salidas de `functions`, `xref` y `constants` incluyen `scan_complete`. Si vale `false`, el barrido se detuvo por el presupuesto de 300.000 instrucciones o porque una sección del fichero está truncada; en ese caso la ausencia de resultados no prueba su ausencia. `xref` y `constants` también indican `truncated_by_limit` cuando se alcanza `--limit`.
+
 ### Constantes y operaciones
 
 ```bash
@@ -288,7 +310,7 @@ cargo build --release
 ./target/release/keydis-inspector --help
 ```
 
-Las pruebas utilizan instrucciones benignas y un PE sintético; también se ejecutan automáticamente mediante GitHub Actions.
+Las pruebas utilizan instrucciones benignas, un PE sintético y binarios del sistema. GitHub Actions compila y prueba en Linux, Windows y macOS; el formato (`cargo fmt --check`) y los lints (`cargo clippy -D warnings`) se comprueban en Linux.
 
 ## Límites actuales
 
@@ -297,6 +319,9 @@ Las pruebas utilizan instrucciones benignas y un PE sintético; también se ejec
 - El reconocimiento de compilador usa indicios, pero no garantiza una atribución.
 - No se identifican automáticamente algoritmos, claves, tokens cifrados, hashes de API personalizados o exfiltración confirmada.
 - El análisis de tiempo sigue exigiendo JSONL normalizado; no hay parser EVTX/PCAP nativo.
+- `disasm`, `functions`, `xref`, `constants`, `trace`, `capabilities`, `compiler`, `deep` y `tasks` solo analizan PE x86/x64. ELF y Mach-O tienen triaje (`info`, `analyze`, `report`), no desensamblado.
+- `tasks` es una hoja ligada a la muestra de entrenamiento original; no es un clasificador general.
+- Las pruebas de robustez (`src/robustness.rs`) son deterministas: mutan entradas con semilla fija y comprueban que ningún parser entra en pánico. No sustituyen a un fuzzer guiado por cobertura, que sigue pendiente.
 - No se ejecuta malware y no se ha validado todavía frente a todas las familias o muestras reales.
 
 ## Próximas mejoras
