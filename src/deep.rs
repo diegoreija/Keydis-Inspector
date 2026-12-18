@@ -150,7 +150,13 @@ pub fn deep_find(
 
 /// Attach relevant decompiled *function references* to an investigation worksheet.
 /// Keyword hits never become confirmed answers.
-pub fn enrich_worksheet(worksheet: &mut Value, path: &Path) -> Result<(), String> {
+/// Adds keyword-context candidates from a deep report to inconclusive tasks. `extra_terms` come
+/// from the user (`--find`); no task-specific keywords are built in.
+pub fn enrich_worksheet(
+    worksheet: &mut Value,
+    path: &Path,
+    extra_terms: &[String],
+) -> Result<(), String> {
     let raw = fs::read(path).map_err(|e| format!("Deep report: {e}"))?;
     let report: Value =
         serde_json::from_slice(&raw).map_err(|e| format!("Deep report JSON: {e}"))?;
@@ -160,32 +166,12 @@ pub fn enrich_worksheet(worksheet: &mut Value, path: &Path) -> Result<(), String
     let tasks = worksheet["tasks"]
         .as_array_mut()
         .ok_or("Worksheet lacks tasks")?;
+    let terms: Vec<&str> = extra_terms.iter().map(String::as_str).collect();
+    if terms.is_empty() {
+        return Ok(());
+    }
     for task in tasks {
-        let number = task["task"].as_u64().unwrap_or(0);
-        let terms: &[&str] = match number {
-            3 => &["vcruntime", "msvc", "mingw", "gcc", "rustc"],
-            4 => &[
-                "getprocaddress",
-                "winmain",
-                "getasynckeystate",
-                "setwindowshookex",
-            ],
-            5 => &["getprocaddress", "getmodulehandle", "hash"],
-            6 => &["0x104"],
-            7 => &["0x28331fe9", "28331fe9"],
-            8 => &["0x14", "vk_capital"],
-            9 => &["xor", "extended"],
-            10 => &["tounicodeex", "tounicode"],
-            11 => &["getasynckeystate", "send", "transmit"],
-            12 | 13 => &["encrypt", "crypt", "xor", "rc4", "aes"],
-            14 | 15 => &["telegram", "discord", "slack", "https", "socket", "send"],
-            16 => &["token", "telegram", "bot"],
-            17 => &["decrypt", "xor", "key"],
-            18 => &["encrypt", "crypt", "xor", "rc4", "aes"],
-            19 => &["getasynckeystate", "setwindowshookex", "tounicode"],
-            _ => &[],
-        };
-        if terms.is_empty() {
+        if task["status"] != "inconclusive" {
             continue;
         }
         let mut matches = Vec::new();

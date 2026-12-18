@@ -8,6 +8,7 @@ mod reverse;
 mod robustness;
 mod rules;
 mod triage;
+mod vk;
 mod yara_scan;
 
 use chrono::{DateTime, TimeZone, Utc};
@@ -270,6 +271,23 @@ enum Command {
         show_secrets: bool,
         #[arg(long)]
         deep_report: Option<PathBuf>,
+        /// Offset named in the question (e.g. 0x104); never inferred by the tool
+        #[arg(long)]
+        offset: Option<String>,
+        /// Hash named in the question (e.g. 0x28331FE9); matched against imports
+        #[arg(long)]
+        hash: Option<String>,
+        /// Virtual-key code named in the question (e.g. 0x14)
+        #[arg(long)]
+        vk: Option<String>,
+        /// Extra keywords for deep-report context on inconclusive tasks (comma separated)
+        #[arg(long = "find", value_delimiter = ',')]
+        find: Vec<String>,
+    },
+    /// Look up the Windows name of a virtual-key code
+    Vk {
+        #[arg(long)]
+        code: String,
     },
     /// Optional Ghidra headless decompilation to a structured JSON file
     Deep {
@@ -657,12 +675,8 @@ fn run(cmd: Command) -> Result<(), String> {
             let b = read(&file.input)?;
             let vk = vk_code
                 .as_deref()
-                .map(|v| match v.to_ascii_lowercase().as_str() {
-                    "0x14" => "VK_CAPITAL",
-                    "0x0d" => "VK_RETURN",
-                    "0x1b" => "VK_ESCAPE",
-                    _ => "UNKNOWN",
-                });
+                .and_then(|v| parse_u64(v).ok())
+                .map(|code| vk::name(code).unwrap_or_else(|| "UNKNOWN".into()));
             let refs = rules::apis_in(&["keyboard_capture", "keyboard_text_conversion"])
                 .into_iter()
                 .filter_map(|name| {
@@ -722,7 +736,12 @@ fn run(cmd: Command) -> Result<(), String> {
                 return Err("--task must be 1..19".into());
             }
             if let Some(n) = task {
-                let worksheet = intelligence::worksheet(&b, Some(n), false)?;
+                let worksheet = intelligence::worksheet(
+                    &b,
+                    Some(n),
+                    false,
+                    &intelligence::TaskParams::default(),
+                )?;
                 print(&worksheet);
             } else {
                 let result = json!({"file":file.input.display().to_string(),"profile":profile,
@@ -745,7 +764,7 @@ fn run(cmd: Command) -> Result<(), String> {
                 "capability_evidence":capabilities::classify(&b,100).ok(),
                 "encoded_config_candidates":decode::scan(&b,50,false),
                 "compiler_evidence":reverse::compiler(&b).ok(),
-                "worksheet":intelligence::worksheet(&b,None,false).ok(),
+                "worksheet":intelligence::worksheet(&b,None,false,&intelligence::TaskParams::default()).ok(),
                 "limitations":["Static evidence only","Some questions require codeflow and runtime validation",
                                "Inconclusive means there is no verified answer",
                                "PE-specific sections are null for ELF and Mach-O inputs"]});
@@ -825,12 +844,26 @@ fn run(cmd: Command) -> Result<(), String> {
             task,
             show_secrets,
             deep_report,
+            offset,
+            hash,
+            vk,
+            find,
         } => {
-            let mut result = intelligence::worksheet(&read(&file.input)?, task, show_secrets)?;
+            let params = intelligence::TaskParams {
+                offset: offset.as_deref().map(parse_u64).transpose()?,
+                hash: hash.as_deref().map(parse_u64).transpose()?,
+                vk: vk.as_deref().map(parse_u64).transpose()?,
+            };
+            let mut result =
+                intelligence::worksheet(&read(&file.input)?, task, show_secrets, &params)?;
             if let Some(path) = deep_report {
-                deep::enrich_worksheet(&mut result, &path)?
+                deep::enrich_worksheet(&mut result, &path, &find)?
             }
             print(&result);
+        }
+        Command::Vk { code } => {
+            let value = parse_u64(&code)?;
+            print(&json!({"code": format!("0x{value:X}"), "name": vk::name(value)}));
         }
         Command::Deep {
             file,

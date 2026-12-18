@@ -278,7 +278,34 @@ fn field_answer(v: &Value, key: &str) -> Option<String> {
 }
 
 /// Worksheet deliberately does not conflate a candidate indicator with a proven answer.
-pub fn worksheet(bytes: &[u8], specific: Option<u8>, show_secrets: bool) -> Result<Value, String> {
+/// Values taken from the question text itself (e.g. the offset, hash or VK code the question names).
+/// The tool never supplies them: without them, the matching tasks stay inconclusive.
+#[derive(Default, Clone, Copy)]
+pub struct TaskParams {
+    pub offset: Option<u64>,
+    pub hash: Option<u64>,
+    pub vk: Option<u64>,
+}
+
+/// Imported names whose hash (under one of the supported algorithms) equals `target`.
+fn api_hash_matches(names: &[String], target: u64) -> Vec<(String, &'static str)> {
+    let mut out = Vec::new();
+    for name in names {
+        for algorithm in ["ror13-add", "djb2", "fnv1a"] {
+            if u64::from(crate::reverse::hash_name(name, algorithm)) == target {
+                out.push((name.clone(), algorithm));
+            }
+        }
+    }
+    out
+}
+
+pub fn worksheet(
+    bytes: &[u8],
+    specific: Option<u8>,
+    show_secrets: bool,
+    params: &TaskParams,
+) -> Result<Value, String> {
     if specific.is_some_and(|n| !(1..=19).contains(&n)) {
         return Err("Task must be 1..19".into());
     }
@@ -327,17 +354,66 @@ pub fn worksheet(bytes: &[u8], specific: Option<u8>, show_secrets: bool) -> Resu
         vec![],
         "Need to recover the dynamic API-hash routine and trace its call site.",
     ));
-    let disp = crate::reverse::constants(bytes, Some(0x104), None, 10).ok();
-    q.push(item(6,"Assigned value at function offset 0x104",None,"inconclusive",
-        disp.into_iter().collect(),"These are binary operand candidates; they do not identify a specific function's assignment."));
-    q.push(item(7,"Win32 API corresponding to target hash",None,"inconclusive",vec![],
-        "Hash 0x28331FE9 cannot be interpreted without knowing the malware's hashing algorithm; use api-hash with a dictionary."));
+    let (q6, ev6): (String, Vec<Value>) = match params.offset {
+        Some(o) => (
+            format!("Assigned value at function offset 0x{o:X}"),
+            crate::reverse::constants(bytes, Some(o), None, 10)
+                .ok()
+                .into_iter()
+                .collect(),
+        ),
+        None => (
+            "Assigned value at function offset (needs --offset from the question)".into(),
+            vec![],
+        ),
+    };
+    q.push(item(
+        6,
+        &q6,
+        None,
+        "inconclusive",
+        ev6,
+        "These are binary operand candidates; they do not identify a specific function's assignment.",
+    ));
+    let hash_matches = params
+        .hash
+        .map(|h| api_hash_matches(&names, h))
+        .unwrap_or_default();
+    let (answer7, status7) = match hash_matches.as_slice() {
+        [(name, _)] => (Some(name.clone()), "hash_matched_import"),
+        _ => (None, "inconclusive"),
+    };
+    q.push(item(
+        7,
+        "Win32 API corresponding to target hash",
+        answer7,
+        status7,
+        hash_matches
+            .iter()
+            .map(|(n, a)| json!({"imported_api":n,"algorithm":a}))
+            .collect(),
+        "Hash equality with an imported name is not proof that the sample calls that API.",
+    ));
+    let vk_name = params.vk.and_then(crate::vk::name);
+    let q8 = match params.vk {
+        Some(v) => format!("VK 0x{v:X}"),
+        None => "VK code (needs --vk from the question)".into(),
+    };
     q.push(item(
         8,
-        "VK 0x14",
-        Some("VK_CAPITAL".into()),
-        "verified_windows_mapping",
-        vec![json!({"source":"Windows virtual-key standard","value":"0x14"})],
+        &q8,
+        vk_name.clone(),
+        if vk_name.is_some() {
+            "verified_windows_mapping"
+        } else {
+            "inconclusive"
+        },
+        params
+            .vk
+            .map(|v| {
+                vec![json!({"source":"Windows virtual-key standard","value":format!("0x{v:X}")})]
+            })
+            .unwrap_or_default(),
         "This mapping is defined by Windows, not recovered from runtime malware behavior.",
     ));
     let xor = crate::reverse::constants(bytes, None, Some("xor"), 20).ok();

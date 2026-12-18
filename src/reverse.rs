@@ -555,6 +555,11 @@ pub fn api_hash(
         "warning":"Matches depend on name spelling, case, dictionary and algorithm. No algorithm has been recovered from the malware."}),
     )
 }
+/// Hash of an API name under one of the supported unkeyed algorithms.
+pub fn hash_name(name: &str, algorithm: &str) -> u32 {
+    hash_api(name.as_bytes(), algorithm)
+}
+
 fn hash_api(input: &[u8], algorithm: &str) -> u32 {
     match algorithm {
         "ror13-add" => input

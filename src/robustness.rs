@@ -119,7 +119,7 @@ fn exercise_all(bytes: &[u8]) {
     let _ = triage::summary(bytes);
     let _ = intelligence::extract_text(bytes);
     let _ = intelligence::inventory(bytes, false);
-    let _ = intelligence::worksheet(bytes, None, false);
+    let _ = intelligence::worksheet(bytes, None, false, &intelligence::TaskParams::default());
     let _ = decode::scan(bytes, 30, false);
     let _ = reverse::compiler(bytes);
     let _ = reverse::disasm(bytes, None, 64);

@@ -320,7 +320,8 @@ Las pruebas utilizan instrucciones benignas, un PE sintético y binarios del sis
 - No se identifican automáticamente algoritmos, claves, tokens cifrados, hashes de API personalizados o exfiltración confirmada.
 - El análisis de tiempo sigue exigiendo JSONL normalizado; no hay parser EVTX/PCAP nativo.
 - `disasm`, `functions`, `xref`, `constants`, `trace`, `capabilities`, `compiler`, `deep` y `tasks` solo analizan PE x86/x64. ELF y Mach-O tienen triaje (`info`, `analyze`, `report`), no desensamblado.
-- `tasks` es una hoja ligada a la muestra de entrenamiento original; no es un clasificador general.
+- `tasks` nace del laboratorio KeyDis de HTB. Sus respuestas dependen de los parámetros que pasa el analista y no están codificadas en el programa; las tareas que no tienen método general quedan `inconclusive`.
+- La validación con la muestra del laboratorio está pendiente. Las pruebas actuales usan un probe propio compilado con MinGW (`tests/generalization.rs`) y comprueban que las respuestas salen de la evidencia.
 - Las pruebas de robustez (`src/robustness.rs`) son deterministas: mutan entradas con semilla fija y comprueban que ningún parser entra en pánico. No sustituyen a un fuzzer guiado por cobertura, que sigue pendiente.
 - No se ejecuta malware y no se ha validado todavía frente a todas las familias o muestras reales.
 
@@ -345,6 +346,19 @@ keydis-inspector analyze --input sample.exe --task 10
 `intelligence` identifica hashes, fecha COFF, imports relacionados con teclado y red, URLs, candidatos de plataforma, posibles tokens en texto claro y firmas criptográficas básicas.
 
 `tasks` construye una hoja estructurada de 19 preguntas de investigación con cuatro posibles estados: valores verificados, metadatos observados, candidatos o información inconclusa. **No garantiza respuestas automáticas** cuando el binario requiere ingeniería inversa semántica.
+
+**Principio:** la herramienta no conoce las respuestas. Los valores que nombra una pregunta (un offset, un hash o un código de tecla) se pasan como parámetros, y sin ellos la tarea queda `inconclusive`:
+
+```bash
+keydis-inspector tasks --input sample.exe --hash 0x28331FE9 --vk 0x14 --offset 0x104
+keydis-inspector vk --code 0x14                 # VK_CAPITAL (tabla estándar de winuser.h)
+```
+
+- **Tarea 7 (hash):** compara el hash con los nombres importados usando `ror13-add`, `djb2` y `fnv1a`. Solo responde si hay exactamente una coincidencia, con el algoritmo indicado. Una coincidencia no prueba que el programa llame a esa API.
+- **Tarea 8 (código VK):** busca el nombre en la tabla estándar de Windows. Es un mapeo fijo, no algo recuperado del comportamiento de la muestra.
+- **Tarea 6 (offset):** lista las constantes encontradas con ese valor como candidatos, sin afirmar qué función las asigna.
+
+`--find` añade contexto del informe `deep` a las tareas pendientes, usando solo las palabras clave que pases tú.
 
 Para candidatos a tokens, el valor se oculta por defecto. Solo para investigación autorizada:
 

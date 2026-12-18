@@ -87,8 +87,14 @@ fn worksheet_has_19_fields_and_safe_states() {
     let v = parse(&invoke(&["tasks"], &path));
     assert_eq!(v["tasks"].as_array().unwrap().len(), 19);
     assert_eq!(v["tasks"][0]["status"], "verified_file_value");
-    assert_eq!(v["tasks"][7]["answer"], "VK_CAPITAL");
+    // The tool must not know the answer: without the value named by the question, task 8 stays open.
+    assert!(v["tasks"][7]["answer"].is_null());
+    assert_eq!(v["tasks"][7]["status"], "inconclusive");
     assert_eq!(v["tasks"][16]["status"], "inconclusive");
+    // With the value from the question, the standard Windows mapping is returned.
+    let w = parse(&invoke(&["tasks", "--vk", "0x14"], &path));
+    assert_eq!(w["tasks"][7]["answer"], "VK_CAPITAL");
+    assert_eq!(w["tasks"][7]["status"], "verified_windows_mapping");
     fs::remove_file(path).unwrap();
 }
 #[test]

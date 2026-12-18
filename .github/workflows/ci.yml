@@ -22,6 +22,9 @@ jobs:
       - name: Clippy (warnings are errors)
         if: matrix.os == 'ubuntu-latest'
         run: cargo clippy --all-targets -- -D warnings
+      - name: Install MinGW (enables the out-of-room probe test)
+        if: matrix.os == 'ubuntu-latest'
+        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64
       - name: Tests
         run: cargo test --all-targets
       - name: Release build
