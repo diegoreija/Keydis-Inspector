@@ -274,6 +274,45 @@ fn mach_summary(bytes: &[u8], m: &MachO<'_>) -> Value {
     )
 }
 
+/// Universal (fat) Mach-O: list every slice, then triage the first slice that parses.
+/// Offsets in the triage are relative to that slice, which is stated in `analysed_slice`.
+fn fat_summary(bytes: &[u8], multi: &goblin::mach::MultiArch<'_>) -> Value {
+    let arches = multi.arches().unwrap_or_default();
+    let slices: Vec<Value> = arches
+        .iter()
+        .map(|a| {
+            json!({"cputype": format!("0x{:X}", a.cputype),
+                "file_offset": format!("0x{:X}", a.offset), "size": a.size})
+        })
+        .collect();
+    let analysed = arches.iter().find_map(|a| {
+        let slice = a.slice(bytes);
+        match Object::parse(slice) {
+            Ok(Object::Mach(Mach::Binary(m))) => Some((a.cputype, mach_summary(slice, &m))),
+            _ => None,
+        }
+    });
+    let mut out = json!({
+        "format": "Mach-O",
+        "universal": true,
+        "size_bytes": bytes.len(),
+        "entropy": round3(entropy(bytes)),
+        "slices": slices,
+        "analysed_slice": Value::Null,
+    });
+    if let Some((cputype, inner)) = analysed {
+        if let (Some(o), Some(i)) = (out.as_object_mut(), inner.as_object()) {
+            for (k, v) in i {
+                if !["format", "size_bytes", "entropy", "limitations"].contains(&k.as_str()) {
+                    o.insert(k.clone(), v.clone());
+                }
+            }
+        }
+        out["analysed_slice"] = json!(format!("0x{cputype:X}"));
+    }
+    out
+}
+
 /// Format-agnostic summary. Never fails: unsupported or malformed input is reported as such.
 pub fn summary(bytes: &[u8]) -> Value {
     let base = |format: &str, error: Option<String>| {
@@ -290,12 +329,7 @@ pub fn summary(bytes: &[u8]) -> Value {
         Ok(Object::PE(pe)) => pe_summary(bytes, &pe),
         Ok(Object::Elf(elf)) => elf_summary(bytes, &elf),
         Ok(Object::Mach(Mach::Binary(m))) => mach_summary(bytes, &m),
-        Ok(Object::Mach(Mach::Fat(_))) => json!({
-            "format": "Mach-O universal",
-            "size_bytes": bytes.len(),
-            "entropy": round3(entropy(bytes)),
-            "note": "Universal binary: extract a slice with `lipo -thin <arch>` and analyse that file",
-        }),
+        Ok(Object::Mach(Mach::Fat(multi))) => fat_summary(bytes, &multi),
         Ok(Object::Archive(_)) => base("archive", None),
         Ok(_) => base("unknown", None),
         Err(e) => {
