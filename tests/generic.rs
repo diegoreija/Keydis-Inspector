@@ -50,12 +50,18 @@ fn analyze_and_report_succeed_on_elf_system_binary() {
     let (ok, stdout) = run(&["info", "--input", path]);
     assert!(ok);
     let v: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(v["format"], "ELF");
+    // Same test on Linux (ELF, ".text") and macOS (Mach-O, "__text"): the format follows the OS.
+    let (expected_format, text_section) = if cfg!(target_os = "macos") {
+        ("Mach-O", "__text")
+    } else {
+        ("ELF", ".text")
+    };
+    assert_eq!(v["format"], expected_format);
     assert!(v["sections"]
         .as_array()
         .unwrap()
         .iter()
-        .any(|s| s["name"] == ".text"));
+        .any(|s| s["name"] == text_section));
 
     let out = std::env::temp_dir().join(format!("keydis-report-{}.json", std::process::id()));
     let (ok, _) = run(&["report", "--input", path, "--output", out.to_str().unwrap()]);
@@ -64,7 +70,7 @@ fn analyze_and_report_succeed_on_elf_system_binary() {
         serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
     std::fs::remove_file(&out).ok();
     assert_eq!(report["schema_version"], 4);
-    assert_eq!(report["binary"]["format"], "ELF");
+    assert_eq!(report["binary"]["format"], expected_format);
 }
 
 #[test]
