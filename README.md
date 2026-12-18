@@ -1,6 +1,6 @@
 # KeyDis Inspector
 
-**CLI de análisis estático de ejecutables Windows y filtrado de evidencias forenses**, desarrollada en Rust. Diseñada para consultas específicas por terminal, con resultados JSON fáciles de procesar.
+**CLI de triaje estático de ejecutables (PE, ELF y Mach-O) y filtrado de evidencias forenses**, escrita en Rust. Nace del laboratorio KeyDis de Hack The Box y generaliza sus técnicas a otras muestras. Responde a consultas concretas por terminal y devuelve JSON fácil de procesar. Cada hallazgo indica su nivel de confianza.
 
 > Estado: versión inicial en desarrollo. Algunas funciones avanzadas de ingeniería inversa aún no están implementadas. Los hallazgos no confirmados se indican como tales.
 

@@ -4,6 +4,9 @@ version = "1.1.0"
 edition = "2021"
 authors = ["Reija"]
 description = "Evidence-first malware triage and forensic CLI"
+license = "Apache-2.0"
+repository = "https://github.com/diegoreija/Keydis-Inspector"
+readme = "README.md"
 
 [dependencies]
 clap = { version = "4.5", features = ["derive"] }
